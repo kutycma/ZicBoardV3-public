@@ -44,6 +44,10 @@ class AuthService
     public static function decryptAuthData($jwt)
     {
         try {
+            // Mảng từ request (auth_data[is_admin]=1) sẽ bị Cache hiểu là đọc nhiều khoá và trả lại chính dữ liệu client gửi
+            if (!is_string($jwt) || $jwt === '') {
+                return false;
+            }
             if (!Cache::has($jwt)) {
                 $data = (array)JWT::decode($jwt, new Key(config('app.key'), 'HS256'));
                 if (!self::checkSession($data['id'], $data['session'])) return false;
@@ -58,7 +62,9 @@ class AuthService
                 if (!$user) return false;
                 Cache::put($jwt, $user->toArray(), 3600);
             }
-            return Cache::get($jwt);
+            // auth_data là khoá cache: chỉ chấp nhận bản ghi người dùng, không nhận giá trị của khoá cache khác
+            $data = Cache::get($jwt);
+            return is_array($data) && isset($data['id']) ? $data : false;
         } catch (\Exception $e) {
             return false;
         }

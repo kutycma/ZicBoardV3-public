@@ -26,6 +26,9 @@ class Client
         if (empty($token)) {
             abort(403, 'Thiếu token');
         }
+        if (!is_string($token)) {
+            abort(403, 'Token không hợp lệ');
+        }
         $subscriptionService = new SubscriptionService();
         $subscription = null;
         $allowedUserAgent = Helper::isSubscribeUrlAllowedUserAgent($request);

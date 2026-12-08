@@ -21,8 +21,8 @@ class Bind extends Telegram {
         $subscribeUrl = $message->args[0];
         $subscribeUrl = parse_url($subscribeUrl);
         parse_str($subscribeUrl['query'], $query);
-        $token = $query['token'];
-        if (!$token) {
+        $token = $query['token'] ?? null;
+        if (!is_string($token) || $token === '') {
             abort(500, 'Liên kết đăng ký không hợp lệ');
         }
         $submethod = (int)config('zicboard.show_subscribe_method', 0);

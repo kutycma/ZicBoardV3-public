@@ -18,7 +18,12 @@ class PaymentService
         $this->class = '\\App\\Payments\\' . $this->method;
         if (!class_exists($this->class)) abort(500, 'Không tìm thấy cổng thanh toán');
         if ($id) $payment = Payment::find($id)->toArray();
-        if ($uuid) $payment = Payment::where('uuid', $uuid)->first()->toArray();
+        if ($uuid !== NULL) {
+            // Cấu hình phải đúng loại cổng ghi trên URL, nếu không cổng này sẽ xác minh bằng khoá của cổng khác
+            $record = Payment::where('uuid', $uuid)->where('payment', $this->method)->first();
+            if (!$record) abort(500, 'Không tìm thấy cổng thanh toán');
+            $payment = $record->toArray();
+        }
         $this->config = [];
         if (isset($payment)) {
             $this->config = $payment['config'];

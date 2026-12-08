@@ -14,7 +14,10 @@ class TelegramController extends Controller
 
     public function __construct(Request $request)
     {
-        if ($request->input('access_token') !== md5(config('zicboard.telegram_bot_token'))) {
+        $botToken = (string)config('zicboard.telegram_bot_token');
+        $accessToken = $request->input('access_token');
+        // Chưa cấu hình bot thì md5('') là giá trị ai cũng tính được
+        if ($botToken === '' || !is_string($accessToken) || !hash_equals(md5($botToken), $accessToken)) {
             abort(401);
         }
 

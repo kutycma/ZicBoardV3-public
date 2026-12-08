@@ -61,15 +61,22 @@ class AuthController extends Controller
                 abort(500, __('You must use the invitation code to register'));
             }
         }
+        $email = $request->input('email');
+        $cacheKeyEmail = strtolower($email);
         if ((int)config('zicboard.email_verify', 0)) {
-            if (empty($request->input('email_code'))) {
+            $inputCode = $request->input('email_code');
+            if (empty($inputCode)) {
                 abort(500, __('Email verification code cannot be empty'));
             }
-            if ((string)Cache::get(CacheKey::get('EMAIL_VERIFY_CODE', $request->input('email'))) !== (string)$request->input('email_code')) {
+            // Giao diện gửi mã dạng số khi dùng JSON
+            if (is_int($inputCode)) {
+                $inputCode = (string)$inputCode;
+            }
+            $cachedCode = Cache::get(CacheKey::get('EMAIL_VERIFY_CODE', $cacheKeyEmail));
+            if (!is_string($inputCode) || $cachedCode === null || $cachedCode === '' || !hash_equals((string)$cachedCode, $inputCode)) {
                 abort(500, __('Incorrect email verification code'));
             }
         }
-        $email = $request->input('email');
         $password = $request->input('password');
         $exist = User::where('email', $email)->first();
         if ($exist) {
@@ -134,7 +141,7 @@ class AuthController extends Controller
             (new UserDeviceService())->ensureWaitingSlot($trialSubscription);
         }
         if ((int)config('zicboard.email_verify', 0)) {
-            Cache::forget(CacheKey::get('EMAIL_VERIFY_CODE', $request->input('email')));
+            Cache::forget(CacheKey::get('EMAIL_VERIFY_CODE', $cacheKeyEmail));
         }
 
         $user->last_login_at = time();
@@ -202,6 +209,9 @@ class AuthController extends Controller
     public function token2Login(Request $request)
     {
         if ($request->input('token')) {
+            if (!is_string($request->input('token'))) {
+                abort(500, __('Token error'));
+            }
             $redirect = '/#/login?verify=' . $request->input('token') . '&redirect=' . ($request->input('redirect') ? $request->input('redirect') : 'dashboard');
             if (config('zicboard.app_url')) {
                 $location = config('zicboard.app_url') . $redirect;
@@ -212,6 +222,9 @@ class AuthController extends Controller
         }
 
         if ($request->input('verify')) {
+            if (!is_string($request->input('verify'))) {
+                abort(500, __('Token error'));
+            }
             $key =  CacheKey::get('TEMP_TOKEN', $request->input('verify'));
             $userId = Cache::get($key);
             if (!$userId) {
@@ -279,6 +292,10 @@ class AuthController extends Controller
         $user = User::where('email', $email)->first();
         if (!$user) {
             abort(500, __('This email is not registered in the system'));
+        }
+        // Collation của DB coi á và a là một: phải xác nhận đúng địa chỉ đã nhận mã
+        if (strtolower($user->email) !== $email) {
+            abort(500, __('Incorrect email verification code'));
         }
 
         $user->password      = password_hash($password, PASSWORD_DEFAULT);

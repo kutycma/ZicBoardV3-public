@@ -1,7 +1,7 @@
 {
   "name": "EZ-Zic",
   "description": "EZ-Zic user theme for ZicBoard.",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "images": "",
   "config": {
     "PANEL_TYPE": "Xiao-V2board",
