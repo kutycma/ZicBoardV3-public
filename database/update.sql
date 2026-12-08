@@ -896,9 +896,15 @@ CREATE TABLE IF NOT EXISTS `v2_server_zicnode` (
 
 CREATE TABLE IF NOT EXISTS `v2_server_v2node` LIKE `v2_server_zicnode`;
 
+ALTER TABLE `v2_server_zicnode`
+ADD `trusted_x_forwarded_for` text DEFAULT NULL AFTER `network_settings`;
+
+ALTER TABLE `v2_server_v2node`
+ADD `trusted_x_forwarded_for` text DEFAULT NULL;
+
 INSERT IGNORE INTO `v2_server_zicnode`
-(`id`, `group_id`, `route_id`, `name`, `parent_id`, `host`, `listen_ip`, `port`, `server_port`, `tags`, `rate`, `show`, `sort`, `protocol`, `tls`, `tls_settings`, `flow`, `network`, `network_settings`, `encryption`, `encryption_settings`, `disable_sni`, `udp_relay_mode`, `zero_rtt_handshake`, `congestion_control`, `cipher`, `up_mbps`, `down_mbps`, `obfs`, `obfs_password`, `padding_scheme`, `warp_settings`, `created_at`, `updated_at`)
-SELECT `id`, `group_id`, `route_id`, `name`, `parent_id`, `host`, `listen_ip`, `port`, `server_port`, `tags`, `rate`, `show`, `sort`, `protocol`, `tls`, `tls_settings`, `flow`, `network`, `network_settings`, `encryption`, `encryption_settings`, `disable_sni`, `udp_relay_mode`, `zero_rtt_handshake`, `congestion_control`, `cipher`, `up_mbps`, `down_mbps`, `obfs`, `obfs_password`, `padding_scheme`, `warp_settings`, `created_at`, `updated_at`
+(`id`, `group_id`, `route_id`, `name`, `parent_id`, `host`, `listen_ip`, `port`, `server_port`, `tags`, `rate`, `show`, `sort`, `protocol`, `tls`, `tls_settings`, `flow`, `network`, `network_settings`, `trusted_x_forwarded_for`, `encryption`, `encryption_settings`, `disable_sni`, `udp_relay_mode`, `zero_rtt_handshake`, `congestion_control`, `cipher`, `up_mbps`, `down_mbps`, `obfs`, `obfs_password`, `padding_scheme`, `warp_settings`, `created_at`, `updated_at`)
+SELECT `id`, `group_id`, `route_id`, `name`, `parent_id`, `host`, `listen_ip`, `port`, `server_port`, `tags`, `rate`, `show`, `sort`, `protocol`, `tls`, `tls_settings`, `flow`, `network`, `network_settings`, `trusted_x_forwarded_for`, `encryption`, `encryption_settings`, `disable_sni`, `udp_relay_mode`, `zero_rtt_handshake`, `congestion_control`, `cipher`, `up_mbps`, `down_mbps`, `obfs`, `obfs_password`, `padding_scheme`, `warp_settings`, `created_at`, `updated_at`
 FROM `v2_server_v2node`;
 
 ALTER TABLE `v2_server_route`

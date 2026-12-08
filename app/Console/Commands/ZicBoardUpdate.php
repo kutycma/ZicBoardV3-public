@@ -857,6 +857,7 @@ class ZicBoardUpdate extends Command
             'flow' => "ADD `flow` varchar(64) DEFAULT NULL AFTER `tls_settings`",
             'network' => "ADD `network` varchar(11) NOT NULL DEFAULT 'tcp' AFTER `flow`",
             'network_settings' => "ADD `network_settings` text AFTER `network`",
+            'trusted_x_forwarded_for' => "ADD `trusted_x_forwarded_for` text AFTER `network_settings`",
             'encryption' => "ADD `encryption` varchar(64) DEFAULT NULL AFTER `network_settings`",
             'encryption_settings' => "ADD `encryption_settings` text AFTER `encryption`",
             'disable_sni' => "ADD `disable_sni` tinyint(1) NOT NULL DEFAULT '0' AFTER `encryption_settings`",

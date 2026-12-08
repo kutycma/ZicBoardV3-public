@@ -1,5 +1,5 @@
 ﻿{
-    "panel_version":  "3.2.1",
+    "panel_version":  "3.3.0",
     "required_core_version":  "0.3.0",
     "core_release_source":  "https://github.com/kutycma/ZicBoardV3-public/releases/download",
     "release_key_id":  "ed25519-v1",

@@ -16,7 +16,8 @@ class AuthForget extends FormRequest
         return [
             'email'      => 'required|string|max:64|regex:/^[\x21-\x3F\x41-\x7E]+@[\x21-\x3F\x41-\x7E]+\z/',
             'password'   => 'required|string|min:8|max:64',
-            'email_code' => 'required|string|digits:6',
+            // Nhận cả số nguyên từ JSON; regex tự từ chối mảng, còn digits của Laravel 8 thì không
+            'email_code' => 'required|regex:/^[0-9]{6}\z/',
         ];
     }
 
@@ -29,7 +30,8 @@ class AuthForget extends FormRequest
             'email.regex' => __('Email format is incorrect'),
             'password.required' => __('Password can not be empty'),
             'password.min' => __('Password must be greater than 8 digits'),
-            'email_code.required' => __('Email verification code cannot be empty')
+            'email_code.required' => __('Email verification code cannot be empty'),
+            'email_code.regex' => __('Incorrect email verification code')
         ];
     }
 }

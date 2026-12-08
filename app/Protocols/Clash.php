@@ -3,6 +3,7 @@
 namespace App\Protocols;
 
 use App\Protocols\Support\ClashProxyGroupNormalizer;
+use App\Utils\Helper;
 use phpDocumentor\Reflection\Types\Self_;
 use Symfony\Component\Yaml\Yaml;
 
@@ -60,6 +61,11 @@ class Clash
                 array_push($proxy, self::buildTrojan($user['uuid'], $item));
                 array_push($proxies, $item['name']);
             }
+            // REALITY AnyTLS cannot be expressed here.
+            if ($item['type'] === 'anytls' && (int)($item['tls'] ?? 1) !== 2) {
+                array_push($proxy, self::buildAnyTLS($user['uuid'], $item));
+                array_push($proxies, $item['name']);
+            }
         }
 
         $config['proxies'] = array_merge($config['proxies'] ? $config['proxies'] : [], $proxy);
@@ -94,7 +100,7 @@ class Clash
                 $plugin_opts['host'] = $server['obfs-host'];
             }
             $array['plugin-opts'] = $plugin_opts;
-        } elseif ($server['network'] ?? null == 'http') {
+        } elseif (($server['network'] ?? null) == 'http') {
             $array['plugin'] = 'obfs';
             $plugin_opts = [
                 'mode' => 'http'
@@ -184,6 +190,26 @@ class Clash
         $array['sni'] = $server['server_name'] ?? (($server['tls_settings'] ?? [])['server_name'] ?? '');
         $array['skip-cert-verify'] = ((int)(($server['tls_settings'] ?? [])['allow_insecure'] ?? ($server['allow_insecure'] ?? 0))) == 1 ? true : false;
         self::applyClashTlsTrust($array, $server, $server['tls_settings'] ?? []);
+        return $array;
+    }
+
+    public static function buildAnyTLS($password, $server)
+    {
+        $tlsSettings = $server['tls_settings'] ?? [];
+        $array = [
+            'name' => $server['name'],
+            'type' => 'anytls',
+            'server' => $server['host'],
+            'port' => (int)$server['port'],
+            'password' => $password,
+            'udp' => true,
+        ];
+        $sni = $server['server_name'] ?? ($tlsSettings['server_name'] ?? '');
+        if ($sni !== '') {
+            $array['sni'] = $sni;
+        }
+        $array['skip-cert-verify'] = ($server['insecure'] ?? ($tlsSettings['allow_insecure'] ?? 0)) == 1;
+        self::applyClashTlsTrust($array, $server, $tlsSettings);
         return $array;
     }
 

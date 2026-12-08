@@ -67,27 +67,24 @@ class RouteServiceProvider extends ServiceProvider
      */
     protected function mapApiRoutes()
     {
+        // /api/v3 là API mặc định (link thuê bao, callback, webhook).
+        // /api/v1 và /api/v2 giữ tương thích với app, theme và node kiểu v2board.
+        $this->mapVersionRoutes('/api/v3', ['V1', 'V2']);
+        $this->mapVersionRoutes('/api/v1', ['V1']);
+        $this->mapVersionRoutes('/api/v2', ['V2']);
+    }
+
+    private function mapVersionRoutes(string $prefix, array $versions)
+    {
         Route::group([
-            'prefix' => '/api/v3',
+            'prefix' => $prefix,
             'middleware' => 'api',
             'namespace' => $this->namespace
-        ], function ($router) {
-            foreach (glob(app_path('Http//Routes//V1') . '/*.php') as $file) {
-                $this->app->make('App\\Http\\Routes\\V1\\' . basename($file, '.php'))->map($router);
-            }
-
-            foreach (glob(app_path('Http//Routes//V2') . '/*.php') as $file) {
-                $this->app->make('App\\Http\\Routes\\V2\\' . basename($file, '.php'))->map($router);
-            }
-        });
-
-        Route::group([
-            'prefix' => '/api/v1',
-            'middleware' => 'api',
-            'namespace' => $this->namespace
-        ], function ($router) {
-            if (file_exists(app_path('Http/Routes/V1/GuestRoute.php'))) {
-                $this->app->make('App\\Http\\Routes\\V1\\GuestRoute')->map($router);
+        ], function ($router) use ($versions) {
+            foreach ($versions as $version) {
+                foreach (glob(app_path('Http//Routes//' . $version) . '/*.php') as $file) {
+                    $this->app->make('App\\Http\\Routes\\' . $version . '\\' . basename($file, '.php'))->map($router);
+                }
             }
         });
     }

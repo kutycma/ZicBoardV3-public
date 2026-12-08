@@ -65,9 +65,16 @@ class ProtectedFeatureService
             }
         }
 
-        return $type === 'zicnode'
-            ? self::normalizeZicnodeConfigShape($result, true)
-            : $result;
+        if ($type !== 'zicnode') {
+            return $result;
+        }
+
+        // Core chỉ sao chép các trường nó biết, nên trường mới phải được bù ở đây.
+        if (!empty($node['trusted_x_forwarded_for'])) {
+            $result['trusted_x_forwarded_for'] = $node['trusted_x_forwarded_for'];
+        }
+
+        return self::normalizeZicnodeConfigShape($result, true);
     }
 
     public function protectedEncryption(array $server)
@@ -148,8 +155,27 @@ class ProtectedFeatureService
 
     public static function redactServerSecrets(array $server)
     {
-        $blocked = ['private' . '_key', 'ech' . '_key', 'dns' . '_env', 'token', 'account_id', 'device_id'];
-        return self::redactRecursive($server, $blocked);
+        // Thiết lập chỉ máy chủ node dùng, không đưa vào dữ liệu của người dùng.
+        unset($server['trusted_x_forwarded_for'], $server['warp_settings']);
+
+        $blocked = [
+            'private' . '_key', 'ech' . '_key', 'dns' . '_env', 'tls_cert', 'tls_key', 'mldsa65Seed',
+            'token', 'account_id', 'device_id',
+        ];
+        $server = self::redactRecursive($server, $blocked);
+
+        // Chỉ lọc trong TLS settings; cert_mode, public_key, short_id, ech_config và pin vẫn giữ cho renderer.
+        $serverOnlyTlsKeys = [
+            'cert_file', 'key_file', 'provider', 'cert_email', 'acme_email',
+            'reject_unknown_sni', 'self_fallback', 'dest', 'xver',
+        ];
+        foreach (['tls_settings', 'tlsSettings'] as $field) {
+            if (isset($server[$field]) && is_array($server[$field])) {
+                $server[$field] = array_diff_key($server[$field], array_flip($serverOnlyTlsKeys));
+            }
+        }
+
+        return $server;
     }
 
     public static function sanitizeZicnodeTlsSettings(array $config, bool $emptyAsObject = false): array
@@ -193,6 +219,8 @@ class ProtectedFeatureService
             'cert_file',
             'key_file',
             'reject_unknown_sni',
+            'tls_cert',
+            'tls_key',
             'auto_cert',
             'allow_insecure',
         ];

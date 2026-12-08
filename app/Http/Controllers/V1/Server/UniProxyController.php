@@ -29,7 +29,7 @@ class UniProxyController extends Controller
         if (empty($token)) {
             abort(500, 'Thiếu token');
         }
-        if (!hash_equals((string)config('zicboard.server_token'), (string)$token)) {
+        if (!is_string($token) || !hash_equals((string)config('zicboard.server_token'), (string)$token)) {
             abort(500, 'Token không hợp lệ');
         }
         $this->nodeType = $request->input('node_type');
@@ -70,18 +70,18 @@ class UniProxyController extends Controller
             })->toArray();
 
         $response['users'] = $users;
-        if (strpos($request->header('X-Response-Format'), 'msgpack') !== false) {
+        if (strpos((string)$request->header('X-Response-Format'), 'msgpack') !== false) {
             $packer = new Packer();
             $response = $packer->pack($response);
             $eTag = sha1($response);
-            if (strpos($request->header('If-None-Match'), $eTag) !== false) {
+            if (strpos((string)$request->header('If-None-Match'), $eTag) !== false) {
                 abort(304);
             }
 
             return response($response, 200, ['Content-Type' => 'application/x-msgpack'])->header('ETag', "\"{$eTag}\"");
         } else {
             $eTag = sha1(json_encode($response));
-            if (strpos($request->header('If-None-Match'), $eTag) !== false) {
+            if (strpos((string)$request->header('If-None-Match'), $eTag) !== false) {
                 abort(304);
             }
 
@@ -159,6 +159,11 @@ class UniProxyController extends Controller
                 'error' => 'Invalid online data format'
             ], 400);
         }
+        if (empty($data)) {
+            return response([
+                'data' => true
+            ]);
+        }
         $deviceService = new UserDeviceService();
         $deviceService->recordOnlineDevicesFromNodeAlive($data, $this->nodeType, (int)$this->nodeInfo->id);
         $data = $deviceService->translateNodeAliveData($data);
@@ -166,6 +171,13 @@ class UniProxyController extends Controller
         $cacheKeys = array_map(function ($uid) {
             return 'ALIVE_IP_SUBSCRIPTION_' . $uid;
         }, array_keys($data));
+
+        // Redis lỗi khi MGET danh sách rỗng.
+        if (empty($cacheKeys)) {
+            return response([
+                'data' => true
+            ]);
+        }
 
         $cachedData = Cache::many($cacheKeys);
         $updates = [];
@@ -233,7 +245,7 @@ class UniProxyController extends Controller
                 $this->nodeRoutes()
             );
             $response = LegacyTlsSettingsService::attachToUniProxyResponse($this->nodeType, $this->nodeInfo, $response);
-            return $this->etaggedResponse($request, $response);
+            return $this->etaggedResponse($request, $this->completeLegacyConfig($request, $response));
         }
 
         $response = (new NodeConfigBuilder())->build(
@@ -242,7 +254,21 @@ class UniProxyController extends Controller
             $this->baseConfig(),
             $this->nodeRoutes()
         );
-        return $this->etaggedResponse($request, $response);
+        return $this->etaggedResponse($request, $this->completeLegacyConfig($request, $response));
+    }
+
+    // XrayR/V2bX qua /api/v1: vless luôn có đủ tls_settings và encryption như v2board.
+    private function completeLegacyConfig(Request $request, array $response): array
+    {
+        if (!$request->is('api/v1/*') || $this->nodeType !== 'vless') {
+            return $response;
+        }
+        foreach (['tls_settings', 'encryption', 'encryption_settings'] as $field) {
+            if (!array_key_exists($field, $response)) {
+                $response[$field] = $this->nodeInfo->getAttribute($field);
+            }
+        }
+        return $response;
     }
 
     public function certReport(Request $request)
@@ -331,7 +357,7 @@ class UniProxyController extends Controller
     private function etaggedResponse(Request $request, array $response)
     {
         $eTag = sha1(json_encode($response));
-        if (strpos($request->header('If-None-Match'), $eTag) !== false) {
+        if (strpos((string)$request->header('If-None-Match'), $eTag) !== false) {
             abort(304);
         }
 

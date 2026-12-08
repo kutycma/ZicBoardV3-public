@@ -484,6 +484,7 @@ CREATE TABLE `v2_server_zicnode` (
                                     `flow` varchar(64) DEFAULT NULL COMMENT 'Flow control VLESS',
                                     `network` varchar(11) NOT NULL COMMENT 'Kiá»ƒu truyá»n táº£i',
                                     `network_settings` text COMMENT 'Cáº¥u hÃ¬nh truyá»n táº£i',
+                                    `trusted_x_forwarded_for` text COMMENT 'Header tin cậy để đọc X-Forwarded-For',
                                     `encryption` varchar(64) DEFAULT NULL COMMENT 'MÃ£ hÃ³a VLESS',
                                     `encryption_settings` text COMMENT 'Cáº¥u hÃ¬nh mÃ£ hÃ³a VLESS',
                                     `disable_sni` tinyint(1) NOT NULL DEFAULT '0' COMMENT 'TUIC táº¯t SNI',

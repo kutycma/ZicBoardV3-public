@@ -22,6 +22,19 @@ use ReCaptcha\ReCaptcha;
 
 class AuthController extends Controller
 {
+    // Tăng nguyên tử và trả về số lần thử tính cả lần này; phải gọi trước khi so mã/mật khẩu
+    private function hitAttemptCounter(string $key, int $ttl): int
+    {
+        $ttl = max(1, $ttl);
+        $created = Cache::add($key, 0, $ttl);
+        $attempts = (int)Cache::increment($key);
+        // Key hết hạn giữa add và increment sẽ được tạo lại không có TTL
+        if (!$created && $attempts === 1) {
+            Cache::put($key, 1, $ttl);
+        }
+        return $attempts;
+    }
+
     public function register(AuthRegister $request)
     {
         if ((int)config('zicboard.register_limit_by_ip_enable', 0)) {
@@ -68,6 +81,11 @@ class AuthController extends Controller
             if (empty($inputCode)) {
                 abort(500, __('Email verification code cannot be empty'));
             }
+            // Key riêng, không ảnh hưởng luồng quên mật khẩu
+            $codeLimitKey = CacheKey::get('REGISTER_CODE_LIMIT', $cacheKeyEmail);
+            if ($this->hitAttemptCounter($codeLimitKey, 300) > 3) {
+                abort(500, __('Register failed'));
+            }
             // Giao diện gửi mã dạng số khi dùng JSON
             if (is_int($inputCode)) {
                 $inputCode = (string)$inputCode;
@@ -76,6 +94,7 @@ class AuthController extends Controller
             if (!is_string($inputCode) || $cachedCode === null || $cachedCode === '' || !hash_equals((string)$cachedCode, $inputCode)) {
                 abort(500, __('Incorrect email verification code'));
             }
+            Cache::forget($codeLimitKey);
         }
         $password = $request->input('password');
         $exist = User::where('email', $email)->first();
@@ -167,34 +186,31 @@ class AuthController extends Controller
         $email = $request->input('email');
         $password = $request->input('password');
 
+        $user = User::where('email', $email)->first();
+        if (!$user) {
+            abort(500, __('Incorrect email or password'));
+        }
+
+        // Đếm theo email lưu trong DB: đổi hoa/thường hoặc dấu vẫn khớp user nên phải dùng chung bộ đếm
+        $passwordErrorKey = CacheKey::get('PASSWORD_ERROR_LIMIT', strtolower(trim($user->email)));
         if ((int)config('zicboard.password_limit_enable', 1)) {
-            $passwordErrorCount = (int)Cache::get(CacheKey::get('PASSWORD_ERROR_LIMIT', $email), 0);
-            if ($passwordErrorCount >= (int)config('zicboard.password_limit_count', 5)) {
+            $attempts = $this->hitAttemptCounter($passwordErrorKey, 60 * (int)config('zicboard.password_limit_expire', 60));
+            if ($attempts > (int)config('zicboard.password_limit_count', 5)) {
                 abort(500, __('There are too many password errors, please try again after :minute minutes.', [
                     'minute' => config('zicboard.password_limit_expire', 60)
                 ]));
             }
         }
 
-        $user = User::where('email', $email)->first();
-        if (!$user) {
-            abort(500, __('Incorrect email or password'));
-        }
         if (!Helper::multiPasswordVerify(
             $user->password_algo,
             $user->password_salt,
             $password,
             $user->password)
         ) {
-            if ((int)config('zicboard.password_limit_enable')) {
-                Cache::put(
-                    CacheKey::get('PASSWORD_ERROR_LIMIT', $email),
-                    (int)$passwordErrorCount + 1,
-                    60 * (int)config('zicboard.password_limit_expire', 60)
-                );
-            }
             abort(500, __('Incorrect email or password'));
         }
+        Cache::forget($passwordErrorKey);
 
         if ($user->banned) {
             abort(500, __('Your account has been suspended'));
@@ -270,24 +286,27 @@ class AuthController extends Controller
     public function forget(AuthForget $request)
     {
         $email     = strtolower(trim((string)$request->input('email')));
-        $inputCode = (string)$request->input('email_code');
+        $inputCode = $request->input('email_code');
         $password  = (string)$request->input('password');
 
-        if (!preg_match('/^\d{6}$/', $inputCode)) {
+        if (is_int($inputCode)) {
+            $inputCode = (string)$inputCode;
+        }
+        if (!is_string($inputCode) || !preg_match('/^\d{6}$/', $inputCode)) {
             abort(500, __('Incorrect email verification code'));
         }
 
         $forgetRequestLimitKey = CacheKey::get('FORGET_REQUEST_LIMIT', $email);
-        $forgetRequestLimit    = (int)Cache::get($forgetRequestLimitKey);
-        if ($forgetRequestLimit >= 3) {
+        if ($this->hitAttemptCounter($forgetRequestLimitKey, 300) > 3) {
             abort(500, __('Reset failed, Please try again later'));
         }
 
         $cachedCode = Cache::get(CacheKey::get('EMAIL_VERIFY_CODE', $email));
         if ($cachedCode === null || $cachedCode === '' || !hash_equals((string)$cachedCode, $inputCode)) {
-            Cache::put($forgetRequestLimitKey, $forgetRequestLimit + 1, 300);
             abort(500, __('Incorrect email verification code'));
         }
+        // Mã đúng không tính là một lần sai
+        Cache::decrement($forgetRequestLimitKey);
 
         $user = User::where('email', $email)->first();
         if (!$user) {

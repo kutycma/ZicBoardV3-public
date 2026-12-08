@@ -23,7 +23,7 @@ class ShadowsocksTidalabController extends Controller
         if (empty($token)) {
             abort(500, 'Thiếu token');
         }
-        if (!hash_equals((string)config('zicboard.server_token'), (string)$token)) {
+        if (!is_string($token) || !hash_equals((string)config('zicboard.server_token'), (string)$token)) {
             abort(500, 'Token không hợp lệ');
         }
     }
@@ -51,7 +51,7 @@ class ShadowsocksTidalabController extends Controller
             ]);
         }
         $eTag = sha1(json_encode($result));
-        if (strpos($request->header('If-None-Match'), $eTag) !== false ) {
+        if (strpos((string)$request->header('If-None-Match'), $eTag) !== false ) {
             abort(304);
         }
         return response([

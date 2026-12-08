@@ -12,8 +12,17 @@ class ManageController extends Controller
     public function getNodes(Request $request)
     {
         $serverService = new ServerService();
+        $servers = $serverService->getAllServers();
+        // Admin v2board chỉ biết node hợp nhất dưới tên v2node (sort đã nhận khóa này).
+        if ($request->is('api/v1/*')) {
+            foreach ($servers as $k => $server) {
+                if ($server['type'] === 'zicnode') {
+                    $servers[$k]['type'] = 'v2node';
+                }
+            }
+        }
         return response([
-            'data' => $serverService->getAllServers()
+            'data' => $servers
         ]);
     }
 

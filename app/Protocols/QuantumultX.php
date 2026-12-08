@@ -53,6 +53,9 @@ class QuantumultX
                 case 'trojan':
                     $uri .= self::buildTrojan($uuid, $item);
                     break;
+                case 'anytls':
+                    $uri .= self::buildAnyTLS($uuid, $item);
+                    break;
             }
         }
 
@@ -375,5 +378,38 @@ class QuantumultX
         $uri = implode(',', $config);
         $uri .= "\r\n";
         return $uri;
+    }
+
+    // anytls=host:443, password=pwd, over-tls=true, tls-host=example.com, udp-relay=true, tag=name
+    public static function buildAnyTLS($password, $server)
+    {
+        // AnyTLS only runs over plain TCP.
+        if (($server['network'] ?? 'tcp') !== 'tcp') {
+            return '';
+        }
+
+        $tlsSettings = $server['tls_settings'] ?? [];
+        $config = [
+            "anytls={$server['host']}:{$server['port']}",
+            "password={$password}",
+            'udp-relay=true',
+            "tag={$server['name']}",
+            'over-tls=true',
+        ];
+
+        $sni = $server['server_name'] ?? ($tlsSettings['server_name'] ?? '');
+        if ($sni !== '') {
+            $config[] = "tls-host={$sni}";
+        }
+
+        if ((int)($server['tls'] ?? 1) === 2) {
+            if (!empty($tlsSettings['public_key'])) $config[] = "reality-base64-pubkey={$tlsSettings['public_key']}";
+            if (!empty($tlsSettings['short_id'])) $config[] = "reality-hex-shortid={$tlsSettings['short_id']}";
+        } else {
+            $allowInsecure = $server['insecure'] ?? ($tlsSettings['allow_insecure'] ?? 0);
+            $config[] = 'tls-verification=' . ($allowInsecure ? 'false' : 'true');
+        }
+
+        return implode(',', $config) . "\r\n";
     }
 }

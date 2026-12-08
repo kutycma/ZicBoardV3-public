@@ -6,6 +6,12 @@ use Linfo\Linfo;
 $lInfo = new Linfo();
 $parser = $lInfo->getParser();
 
+// Mặc định 6 tiến trình mỗi GB RAM; HORIZON_MAX_PROCESSES > 0 thì đặt thêm mức trần.
+$maxProcesses = (int)ceil($parser->getRam()['total'] / 1024 / 1024 / 1024 * 6);
+if ((int)env('HORIZON_MAX_PROCESSES', 0) > 0) {
+    $maxProcesses = min($maxProcesses, (int)env('HORIZON_MAX_PROCESSES'));
+}
+
 return [
 
     /*
@@ -182,7 +188,7 @@ return [
                 ],
                 'balance' => 'auto',
                 'minProcesses' => 1,
-                'maxProcesses' => (int)ceil($parser->getRam()['total'] / 1024 / 1024 / 1024 * 6),
+                'maxProcesses' => $maxProcesses,
                 'tries' => 1,
                 'balanceCooldown' => 3,
             ],
@@ -200,7 +206,7 @@ return [
                 ],
                 'balance' => 'auto',
                 'minProcesses' => 1,
-                'maxProcesses' => (int)ceil($parser->getRam()['total'] / 1024 / 1024 / 1024 * 6),
+                'maxProcesses' => $maxProcesses,
                 'tries' => 1,
                 'balanceCooldown' => 3,
             ],

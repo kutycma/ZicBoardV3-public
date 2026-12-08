@@ -614,6 +614,7 @@ class Helper
         $names = self::tlsClientNames($server, $tlsSettings);
         $manualPin = self::firstTlsScalar($tlsSettings, ['pinnedPeerCertSha256', 'pinned_peer_cert_sha256', 'certSha256', 'pcs']);
         $certSha256Hex = self::normalizeCertSha256Hex($manualPin);
+        $manualCertSha256Hex = $certSha256Hex;
         $certSha256 = $certSha256Hex !== '' ? self::hexToColonSha256($certSha256Hex) : '';
         $publicKeySha256 = self::normalizePublicKeySha256(self::firstTlsScalar($tlsSettings, [
             'certificate_public_key_sha256',
@@ -632,7 +633,12 @@ class Helper
                 $certSha256 = self::hexToColonSha256($certSha256Hex);
             }
         }
-        if ($publicKeySha256 === '' && $trustedAutoCert) {
+        // A manual pin that names another certificate overrides the node report as a whole,
+        // so the reported public key must not be exported next to it.
+        $autoCertMatchesManualPin = $manualCertSha256Hex === ''
+            || $manualCertSha256Hex === (self::normalizeCertSha256Hex($autoCert['sha256_hex'] ?? '')
+                ?: self::normalizeCertSha256Hex($autoCert['sha256'] ?? ''));
+        if ($publicKeySha256 === '' && $trustedAutoCert && $autoCertMatchesManualPin) {
             $publicKeySha256 = self::normalizePublicKeySha256($autoCert['public_key_sha256'] ?? '');
         }
 
@@ -647,6 +653,7 @@ class Helper
             'has_public_key_pin' => $publicKeySha256 !== '',
             'cert_sha256' => $certSha256,
             'cert_sha256_hex' => $certSha256Hex,
+            'manual_cert_sha256_hex' => $manualCertSha256Hex,
             'public_key_sha256' => $publicKeySha256,
             'is_auto_cert' => $autoCert !== [],
             'is_self_signed_auto_cert' => $isSelfSignedAutoCert,
@@ -656,6 +663,67 @@ class Helper
             'suppress_insecure' => self::shouldSuppressLegacyInsecure($tlsSettings),
             'needs_legacy_insecure' => $needsLegacyInsecureAutoCert,
         ];
+    }
+
+    private static function certPinTrust(array $server): ?array
+    {
+        $type = strtolower((string)($server['type'] ?? ''));
+        if (in_array($type, ['zicnode', 'v2node'], true)) {
+            $type = strtolower((string)($server['protocol'] ?? ''));
+        }
+        $tls = array_key_exists('tls', $server) ? (int)$server['tls'] : 1;
+        // REALITY has no certificate to pin; VMess/VLESS with tls=0 are plaintext.
+        if ($type === 'shadowsocks' || $tls === 2 || ($tls === 0 && in_array($type, ['vmess', 'vless'], true))) {
+            return null;
+        }
+
+        return self::resolveTlsClientTrust(
+            $server,
+            self::normalizeTlsSettingsValue($server['tls_settings'] ?? ($server['tlsSettings'] ?? []))
+        );
+    }
+
+    /** Pin typed in by the admin, as 64 lowercase hex characters. Used by share links. */
+    public static function manualCertPinHex(array $server): string
+    {
+        $trust = self::certPinTrust($server);
+        return $trust['manual_cert_sha256_hex'] ?? '';
+    }
+
+    /**
+     * Pin for the line-based profiles (Surge, Surfboard, Loon): the admin pin, or the
+     * reported one when the certificate cannot pass normal CA verification.
+     */
+    public static function appendNativeCertPin(array &$config, array $server, string $option): void
+    {
+        $trust = self::certPinTrust($server);
+        if ($trust === null) {
+            return;
+        }
+        $pin = $trust['manual_cert_sha256_hex'];
+        if ($pin === '' && $trust['needs_legacy_insecure']) {
+            $pin = $trust['cert_sha256_hex'];
+        }
+        if ($pin !== '') {
+            $config[] = "{$option}={$pin}";
+        }
+    }
+
+    private static function addUriCertPin(array &$config, array $server): void
+    {
+        $pin = self::manualCertPinHex($server);
+        if ($pin !== '') {
+            $config['pcs'] = $pin;
+        }
+    }
+
+    private static function addHysteria2UriCertPin(array &$config, array $server): void
+    {
+        $pin = self::manualCertPinHex($server);
+        if ($pin !== '') {
+            $config['pinSHA256'] = $pin;
+            $config['pcs'] = $pin;
+        }
     }
 
     private static function addTlsPinParams(array &$config, array $tlsSettings, string $defaultVerifyName = '', string $connectionHost = ''): bool
@@ -896,6 +964,7 @@ class Helper
             if (self::boolish(self::firstTlsSetting($tlsSettings, ['allow_insecure', 'allowInsecure'], 0)) || self::needsLegacyInsecureForUri($tlsSettings)) {
                 $config['allowInsecure'] = 1;
             }
+            self::addUriCertPin($config, $server);
         }
         
         $network = (string)$server['network'];
@@ -1042,6 +1111,7 @@ class Helper
             if ((int)($server['tls'] ?? 0) !== 2 && (self::boolish(self::firstTlsSetting($tlsSettings, ['allow_insecure', 'allowInsecure'], 0)) || self::needsLegacyInsecureForUri($tlsSettings))) {
                 $config['insecure'] = 1;
             }
+            self::addUriCertPin($config, $server);
             if ($server['tls'] == 2) {
                 $config['pbk'] = $tlsSettings['public_key'] ?? '';
                 $config['sid'] = $tlsSettings['short_id'] ?? '';
@@ -1203,6 +1273,7 @@ class Helper
             if ($allowInsecure || self::needsLegacyInsecureForUri($tlsSettings)) {
                 $config['allowInsecure'] = 1;
             }
+            self::addUriCertPin($config, $server);
         }
 
         self::configureNetworkSettings($server, $config);
@@ -1234,6 +1305,9 @@ class Helper
         }
         if ($tlsEnabled && (self::boolish($server['allow_insecure'] ?? self::firstTlsSetting($tlsSettings, ['allow_insecure', 'allowInsecure'], 0)) || self::needsLegacyInsecureForUri($tlsSettings))) {
             $config['allowInsecure'] = 1;
+        }
+        if ($tlsEnabled) {
+            self::addUriCertPin($config, $server);
         }
 
         self::configureNetworkSettings($server, $config);
@@ -1270,6 +1344,9 @@ class Helper
         if (self::boolish($server['insecure'] ?? self::firstTlsSetting($tlsSettings, ['allow_insecure', 'allowInsecure'], 0)) || self::needsLegacyInsecureForUri($tlsSettings)) {
             $config['insecure'] = 1;
         }
+        if (($server['version'] ?? null) == 2) {
+            self::addHysteria2UriCertPin($config, $server);
+        }
 
         if (isset($server['obfs']) && isset($server['obfs_password'])) {
             $config['obfs'] = $server['obfs'];
@@ -1302,6 +1379,7 @@ class Helper
         if (self::boolish($server['insecure'] ?? self::firstTlsSetting($tlsSettings, ['allow_insecure', 'allowInsecure'], 0)) || self::needsLegacyInsecureForUri($tlsSettings)) {
             $config['insecure'] = 1;
         }
+        self::addHysteria2UriCertPin($config, $server);
 
         if (isset($server['obfs']) && isset($server['obfs_password'])) {
             $config['obfs'] = $server['obfs'];
@@ -1359,6 +1437,7 @@ class Helper
         if (self::boolish($server['insecure'] ?? ($tlsSettings['allow_insecure'] ?? 0))) {
             $config['allow_insecure'] = 1;
         }
+        self::addUriCertPin($config, $server);
 
         $remote = self::formatHost($server['host']);
         $port = $server['port'];
@@ -1388,6 +1467,7 @@ class Helper
             $config['pbk'] = $tlsSettings['public_key'] ?? '';
             $config['sid'] = $tlsSettings['short_id'] ?? '';
         }
+        self::addUriCertPin($config, $server);
         $remote = self::formatHost($server['host']);
         $port = $server['port'];
         $name = self::encodeURIComponent($server['name']);

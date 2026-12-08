@@ -127,6 +127,10 @@ class NodeConfigBuilder
     private function zicnode($nodeInfo): array
     {
         $node = $nodeInfo->toArray();
+        // Agent zicnode không dùng trường này: chỉ gửi khi có cấu hình.
+        if (empty($node['trusted_x_forwarded_for'])) {
+            unset($node['trusted_x_forwarded_for']);
+        }
         foreach (['network_settings', 'tls_settings', 'encryption_settings', 'warp_settings'] as $field) {
             $node[$field] = $this->jsonObjectRoot($node[$field] ?? null);
         }

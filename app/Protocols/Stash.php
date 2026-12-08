@@ -272,14 +272,17 @@ class Stash
                 }
             }
         };
-        if (!empty($server['server_name'])) $array['sni'] = $server['server_name'];
-        if (!empty($server['allow_insecure'])) $array['skip-cert-verify'] = ($server['allow_insecure'] ? true : false);
+        $tlsSettings = $server['tls_settings'] ?? [];
+        $sni = $server['server_name'] ?? ($tlsSettings['server_name'] ?? '');
+        if (!empty($sni)) $array['sni'] = $sni;
+        if (!empty($server['allow_insecure'] ?? ($tlsSettings['allow_insecure'] ?? 0))) $array['skip-cert-verify'] = true;
         self::applyStashTlsTrust($array, $server, $server['tls_settings'] ?? []);
         return $array;
     }
 
     public static function buildTuic($password, $server)
     {
+        $tlsSettings = $server['tls_settings'] ?? [];
         $array = [
             'name' => $server['name'],
             'type' => 'tuic',
@@ -293,10 +296,11 @@ class Stash
             //'reduce-rtt' => $server['zero_rtt_handshake'] ? true : false,
             //'udp-relay-mode' => $server['udp_relay_mode'] ?? 'native',
             //congestion-controller' => $server['congestion_control'] ?? 'cubic',
-            'skip-cert-verify' => $server['insecure'] ? true : false,
+            'skip-cert-verify' => !empty($server['insecure'] ?? ($tlsSettings['allow_insecure'] ?? 0)),
         ];
-        if (isset($server['server_name'])) {
-            $array['sni'] = $server['server_name'];
+        $sni = $server['server_name'] ?? ($tlsSettings['server_name'] ?? null);
+        if ($sni !== null) {
+            $array['sni'] = $sni;
         }
         self::applyStashTlsTrust($array, $server, $server['tls_settings'] ?? []);
 
@@ -361,7 +365,7 @@ class Stash
             'name' => $server['name'],
             'type' => 'hysteria2',
             'server' => $server['host'],
-            'password' => $password,
+            'auth' => $password,
             'skip-cert-verify' => $allowInsecure,
             'sni' => $names['sni'],
             'udp' => true,
@@ -396,7 +400,7 @@ class Stash
             'port' => $server['port'],
             'password' => $password,
         ];
-        if ($server['tls']) {
+        if ($server['tls'] ?? 1) {
             $array['tls'] = true;
             $tlsSettings = $server['tls_settings'] ?? [];
             $array['client-fingerprint'] = !empty($tlsSettings['fingerprint']) ? $tlsSettings['fingerprint'] : 'chrome';

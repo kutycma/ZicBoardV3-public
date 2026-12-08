@@ -229,7 +229,8 @@ class UserController extends Controller
         DB::beginTransaction();
 
         try {
-            $user = User::find($request->user['id']);
+            // Khoá user rồi gift card để các lần đổi song song phải xếp hàng
+            $user = User::lockForUpdate()->find($request->user['id']);
             if (!$user) {
                 abort(500, __('The user does not exist'));
             }
@@ -237,7 +238,7 @@ class UserController extends Controller
             $subscription = $subscriptionService->getPrimaryForUser($user);
             $waitingSlotSubscription = null;
             $giftcard_input = $request->giftcard;
-            $giftcard = Giftcard::where('code', $giftcard_input)->first();
+            $giftcard = Giftcard::where('code', $giftcard_input)->lockForUpdate()->first();
 
             if (!$giftcard) {
                 abort(500, __('The gift card does not exist'));
@@ -402,6 +403,13 @@ class UserController extends Controller
         }
         $user['avatar_url'] = 'https://cravatar.cn/avatar/' . md5($user->email) . '?s=64&d=identicon';
         $user->makeHidden(['id', 'token', 'uuid', 'subscription']);
+        // /api/v1 trả uuid như v2board, trừ khi gói cấm lộ link thuê bao.
+        if ($request->is('api/v1/*')) {
+            $plan = $user->plan_id ? Plan::find($user->plan_id) : null;
+            if ($this->canExposeSubscribeUrl($plan, $request)) {
+                $user->makeVisible(['uuid']);
+            }
+        }
         return response([
             'data' => $user
         ]);
@@ -489,6 +497,14 @@ class UserController extends Controller
             $user['subscribe_url_hidden'] = true;
         }
         $user->makeHidden(['token', 'uuid', 'subscription']);
+        // /api/v1 trả token, uuid như v2board, trừ khi gói cấm lộ link thuê bao.
+        if ($request->is('api/v1/*') && !$user['subscribe_url_hidden']) {
+            $user->makeVisible(['uuid']);
+            // Khi link được mã hóa cho Happ, token thô sẽ làm mất lớp bảo vệ đó.
+            if (!Helper::isHappSubscribeEncryptEnabled()) {
+                $user->makeVisible(['token']);
+            }
+        }
 
         $userService = new UserService();
         $user['reset_day'] = $userService->getResetDay($user);
@@ -620,9 +636,7 @@ class UserController extends Controller
         if (!$user) {
             abort(500, __('The user does not exist'));
         }
-        if ($request->input('transfer_amount') > $user->commission_balance) {
-            abort(500, __('Insufficient commission balance'));
-        }
+        $transferAmount = (int)$request->input('transfer_amount');
         DB::beginTransaction();
         $order = new Order();
         $orderService = new OrderService($order);
@@ -630,18 +644,27 @@ class UserController extends Controller
         $order->plan_id = 0;
         $order->period = 'deposit';
         $order->trade_no = Helper::generateOrderNo();
-        $order->total_amount = $request->input('transfer_amount');
+        $order->total_amount = $transferAmount;
 
         $orderService->setOrderType($user);
         $orderService->setInvite($user);
 
-        $user->commission_balance = $user->commission_balance - $request->input('transfer_amount');
-        $user->balance = $user->balance + $request->input('transfer_amount');
+        // Trừ có điều kiện ngay trong DB để các request song song không rút quá số dư
+        $affected = User::where('id', $user->id)
+            ->where('commission_balance', '>=', $transferAmount)
+            ->update([
+                'commission_balance' => DB::raw("commission_balance - {$transferAmount}"),
+                'balance' => DB::raw("balance + {$transferAmount}")
+            ]);
+        if ($affected !== 1) {
+            DB::rollBack();
+            abort(500, __('Insufficient commission balance'));
+        }
         $order->status = 3;
         $order->total_amount = 0;
-        $order->surplus_amount = $request->input('transfer_amount');
+        $order->surplus_amount = $transferAmount;
         $order->callback_no = 'Chuyển hoa hồng Commission transfer';
-        if (!$order->save()||!$user->save()) {
+        if (!$order->save()) {
             DB::rollback();
             abort(500, __('Transfer failed'));
         }

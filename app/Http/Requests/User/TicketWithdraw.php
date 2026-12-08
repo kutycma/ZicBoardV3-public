@@ -16,7 +16,8 @@ class TicketWithdraw  extends FormRequest
         return [
             'withdraw_method' => 'required',
             'withdraw_account' => 'required',
-            'withdraw_amount' => 'required|integer|min:1'
+            // Giao diện v2board không gửi số tiền: /api/v1 sẽ rút toàn bộ hoa hồng.
+            'withdraw_amount' => ($this->is('api/v1/*') ? 'nullable' : 'required') . '|integer|min:1'
         ];
     }
 

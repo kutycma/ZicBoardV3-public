@@ -188,8 +188,12 @@ class TicketController extends Controller
             abort(500, __('The user does not exist'));
         }
         $withdrawAmount = (int)$request->input('withdraw_amount');
+        if ($request->is('api/v1/*') && $request->input('withdraw_amount') === null) {
+            $withdrawAmount = (int)$user->commission_balance;
+        }
         $limit = config('zicboard.commission_withdraw_limit', 100);
-        if ($withdrawAmount > (int)$user->commission_balance) {
+        // Không mở yêu cầu rút 0 đồng, kể cả khi mức tối thiểu đặt bằng 0.
+        if ($withdrawAmount <= 0 || $withdrawAmount > (int)$user->commission_balance) {
             abort(500, __('Insufficient commission balance'));
         }
         if ($limit > ($withdrawAmount / 100)) {

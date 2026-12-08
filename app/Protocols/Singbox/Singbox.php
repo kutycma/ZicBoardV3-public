@@ -386,7 +386,7 @@ class Singbox
         ];
         $this->applyTlsTrust($tlsConfig, $server, $tlsSettings);
         if ($server['tls_settings']) {
-            if ($server['tls'] == 2) {
+            if (($server['tls'] ?? 1) == 2) {
                 $tlsConfig['reality'] = [
                     'enabled' => true,
                     'public_key' => $tlsSettings['public_key'],
@@ -400,6 +400,8 @@ class Singbox
         }
         $array['tls'] = $tlsConfig;
 
+        $server['network'] = $server['network'] ?? 'tcp';
+        $server['network_settings'] = $server['network_settings'] ?? null;
         if ($server['network'] === 'tcp') {
             $tcpSettings = $server['network_settings'];
             if (isset($tcpSettings['header']['type']) && $tcpSettings['header']['type'] == 'http') $array['transport']['type'] = $tcpSettings['header']['type'];

@@ -157,10 +157,17 @@ class ClashNyanpasu
             $array['tls'] = true;
             $tlsSettings = $server['tlsSettings'] ?? ($server['tls_settings'] ?? null);
             if ($tlsSettings) {
-                if (isset($tlsSettings['allowInsecure']) && !empty($tlsSettings['allowInsecure']))
-                    $array['skip-cert-verify'] = ($tlsSettings['allowInsecure'] ? true : false);
-                if (isset($tlsSettings['serverName']) && !empty($tlsSettings['serverName']))
-                    $array['servername'] = $tlsSettings['serverName'];
+                $allowInsecure = $tlsSettings['allowInsecure'] ?? null;
+                $serverName = $tlsSettings['serverName'] ?? null;
+                // ZicNode stores snake_case keys in tls_settings; legacy VMess keeps tlsSettings.
+                if (!isset($server['tlsSettings'])) {
+                    $allowInsecure = $tlsSettings['allow_insecure'] ?? $allowInsecure;
+                    $serverName = $tlsSettings['server_name'] ?? $serverName;
+                }
+                if (!empty($allowInsecure))
+                    $array['skip-cert-verify'] = true;
+                if (!empty($serverName))
+                    $array['servername'] = $serverName;
                 self::applyMihomoTlsTrust($array, $server, $tlsSettings);
                 if (!empty($tlsSettings['ech'])) {
                     if ($tlsSettings['ech'] === 'cloudflare') {
@@ -226,6 +233,10 @@ class ClashNyanpasu
         $array['uuid'] = $uuid;
         $array['udp'] = true;
 
+        if (empty($server['tls']) && !empty($server['flow'])) {
+            $array['flow'] = $server['flow'];
+        }
+
         if ($server['tls']) {
             $array['tls'] = true;
             $tlsSettings = $server['tls_settings'] ?? [];
@@ -240,6 +251,7 @@ class ClashNyanpasu
                    $array['reality-opts'] = [];
                    $array['reality-opts']['public-key'] = $tlsSettings['public_key'];
                    $array['reality-opts']['short-id'] = $tlsSettings['short_id'];
+                   $array['reality-opts']['support-x25519mlkem768'] = true;
                 }
                 if (!empty($tlsSettings['ech'])) {
                     if ($tlsSettings['ech'] === 'cloudflare') {

@@ -26,7 +26,8 @@ class UserUpdate extends FormRequest
             'discount' => 'nullable|integer|min:0|max:100',
             'is_admin' => 'required|in:0,1',
             'is_staff' => 'required|in:0,1',
-            'is_manager' => 'required|in:0,1',
+            // Admin v2board không có trường này: /api/v1 thiếu thì giữ giá trị đang lưu.
+            'is_manager' => $this->is('api/v1/*') ? 'in:0,1' : 'required|in:0,1',
             'u' => 'integer',
             'd' => 'integer',
             'balance' => 'integer',

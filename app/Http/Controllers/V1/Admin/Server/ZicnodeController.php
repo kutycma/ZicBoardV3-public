@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Support\ServerLoadIps;
 use App\Models\ServerZicnode;
 use App\Services\Core\ProtectedFeatureService;
+use App\Services\Core\RemoteTlsCertificate;
 use Illuminate\Http\Request;
 
 class ZicnodeController extends Controller
@@ -27,6 +28,8 @@ class ZicnodeController extends Controller
             'flow' => 'nullable|in:xtls-rprx-vision',
             'network' => 'required|in:tcp,ws,grpc,http,httpupgrade,xhttp',
             'network_settings' => 'nullable|array',
+            'trusted_x_forwarded_for' => 'nullable|array|max:32',
+            'trusted_x_forwarded_for.*' => 'nullable|string|max:255',
             'encryption' => 'nullable',
             'encryption_settings' => 'nullable|array',
             'disable_sni' => 'required|in:0,1',
@@ -48,6 +51,7 @@ class ZicnodeController extends Controller
             'sort' => 'nullable'
         ]);
         $params = ServerLoadIps::apply($params);
+        $params = $this->normalizeTrustedXForwardedFor($params);
 
         $params = $this->normalizeImplicitTlsMode($params);
 
@@ -61,10 +65,16 @@ class ZicnodeController extends Controller
             $params = $this->preserveWarpSecrets($params, $server);
             $params = $this->dropStaleAutoCert($params, $server);
         }
+        $params = $this->applyRemoteCertificate($params, $server);
 
         $params = $this->normalizeWarpSettings($params);
         $params = ProtectedFeatureService::sanitizeZicnodeTlsSettings($params);
         $params = (new ProtectedFeatureService())->prepareServerParams('zicnode', $params);
+
+        // Admin v2board không biết WARP: /api/v1 không gửi thì giữ cấu hình đang lưu.
+        if ($server && $request->is('api/v1/*') && !$request->exists('warp_settings')) {
+            unset($params['warp_settings']);
+        }
 
         if ($server) {
             try {
@@ -83,6 +93,42 @@ class ZicnodeController extends Controller
         return response([
             'data' => true
         ]);
+    }
+
+    private function normalizeTrustedXForwardedFor(array $params): array
+    {
+        // Không gửi trường này thì giữ nguyên giá trị đã lưu; gửi rỗng thì xóa.
+        if (!array_key_exists('trusted_x_forwarded_for', $params)) {
+            return $params;
+        }
+        $values = array_map(function ($value) {
+            return trim((string)$value);
+        }, (array)$params['trusted_x_forwarded_for']);
+        $values = array_values(array_unique(array_filter($values, 'strlen')));
+        $params['trusted_x_forwarded_for'] = $values ?: null;
+        return $params;
+    }
+
+    private function applyRemoteCertificate(array $params, ?ServerZicnode $server): array
+    {
+        $existing = $server ? $server->getAttribute('tls_settings') : null;
+        $existing = is_array($existing) ? $existing : [];
+        $present = isset($params['tls_settings']) && is_array($params['tls_settings']);
+        if (!$present && !RemoteTlsCertificate::isRemote($existing)) {
+            return $params;
+        }
+
+        try {
+            $params['tls_settings'] = RemoteTlsCertificate::apply(
+                (int)$params['tls'],
+                $present ? $params['tls_settings'] : [],
+                $existing,
+                (string)($params['host'] ?? '')
+            );
+        } catch (\RuntimeException $e) {
+            abort(500, $e->getMessage());
+        }
+        return $params;
     }
 
     private function normalizeImplicitTlsMode(array $params): array
@@ -141,6 +187,9 @@ class ZicnodeController extends Controller
             $secretKeys = ['private' . '_key', 'ech' . '_key'];
         } elseif ($tlsMode === 1) {
             $secretKeys = ['auto_cert'];
+            if (!array_key_exists('cert_mode', $incoming) && RemoteTlsCertificate::isRemote($existing)) {
+                $secretKeys[] = 'cert_mode';
+            }
             $certMode = $this->normalizedCertMode($incoming['cert_mode'] ?? $existing['cert_mode'] ?? '');
             if ($certMode === 'dns') {
                 $secretKeys[] = 'dns' . '_env';

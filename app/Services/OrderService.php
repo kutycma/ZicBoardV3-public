@@ -33,27 +33,38 @@ class OrderService
 
     public function open()
     {
-        $order = $this->order;
-        $this->user = User::find($order->user_id);
+        // Khoá đơn và kiểm lại trạng thái trước mọi tác dụng phụ để hai job song song chỉ kích hoạt một lần.
+        // Mọi lỗi bên trong đều tự rollback.
+        $opened = DB::transaction(function () {
+            $order = Order::where('id', $this->order->id)->lockForUpdate()->first();
+            if (!$order || (int)$order->status !== 1) return false;
+            $this->order = $order;
+            $this->activate($order);
+            return true;
+        });
+        if (!$opened || !$this->subscription) return;
+
+        (new UserDeviceService())->ensureWaitingSlot($this->subscription);
+        Helper::getSubscribeUrl($this->subscription->token);
+    }
+
+    private function activate(Order $order)
+    {
+        $this->user = User::lockForUpdate()->find($order->user_id);
         if ($order->type == 9) {
-            DB::beginTransaction();
             $this->user->balance += $order->total_amount + $this->getbounus($order->total_amount);
 
             if (!$this->user->save()) {
-                DB::rollBack();
                 abort(500, 'Nạp tiền thất bại');
             }
             $order->status = 3;
             if (!$order->save()) {
-                DB::rollBack();
                 abort(500, 'Nạp tiền thất bại');
             }
-            DB::commit();
             return;
         }
 
         $plan = Plan::find($order->plan_id);
-        DB::beginTransaction();
         $subscriptionService = new SubscriptionService();
         $singleSubscriptionMode = !$subscriptionService->isMultipleSubscriptionEnabled();
         $primarySubscription = $subscriptionService->getPrimaryForUser($this->user);
@@ -63,11 +74,9 @@ class OrderService
             && $this->subscription
             && (int)$primarySubscription->id === (int)$this->subscription->id;
         if ($order->period === 'reset_price' && !$this->subscription) {
-            DB::rollBack();
             abort(500, __('Subscription has expired or no active subscription, unable to purchase Data Reset Package'));
         }
         if ($singleSubscriptionMode && !$this->subscription && $subscriptionService->userHasAnySubscription($this->user)) {
-            DB::rollBack();
             abort(500, __('Unable to find the target subscription for single subscription mode'));
         }
         if (!$this->subscription) {
@@ -87,7 +96,6 @@ class OrderService
                     'status' => 4
                 ]);
             } catch (\Exception $e) {
-                DB::rollback();
                 abort(500, 'Kích hoạt thất bại');
             }
         }
@@ -119,7 +127,6 @@ class OrderService
         $this->subscription->last_order_id = $order->id;
 
         if (!$this->subscription->save()) {
-            DB::rollBack();
             abort(500, 'Mở gói đăng ký thất bại');
         }
 
@@ -128,22 +135,15 @@ class OrderService
         }
 
         if (!$this->user->save()) {
-            DB::rollBack();
             abort(500, 'Kích hoạt thất bại');
         }
         if (($createdSubscription || $targetWasPrimary || $singleSubscriptionMode) && !$subscriptionService->syncUserSummary($this->subscription)) {
-            DB::rollBack();
             abort(500, 'Đồng bộ thông tin gói đăng ký thất bại');
         }
         $order->status = 3;
         if (!$order->save()) {
-            DB::rollBack();
             abort(500, 'Kích hoạt thất bại');
         }
-
-        DB::commit();
-        (new UserDeviceService())->ensureWaitingSlot($this->subscription);
-        Helper::getSubscribeUrl($this->subscription->token);
     }
 
 
@@ -314,10 +314,20 @@ class OrderService
     {
         $order = $this->order;
         if ($order->status !== 0) return true;
+        DB::beginTransaction();
+        // Đơn có thể vừa được thanh toán hoặc huỷ bởi request khác
+        if (!$this->lockPendingOrder()) {
+            DB::rollBack();
+            return true;
+        }
         $order->status = 1;
         $order->paid_at = time();
         $order->callback_no = $callbackNo;
-        if (!$order->save()) return false;
+        if (!$order->save()) {
+            DB::rollBack();
+            return false;
+        }
+        DB::commit();
         try {
             OrderHandleJob::dispatch($order->trade_no);
         } catch (\Exception $e) {
@@ -330,6 +340,11 @@ class OrderService
     {
         $order = $this->order;
         DB::beginTransaction();
+        // Không huỷ hai lần (hoàn số dư hai lần) hoặc huỷ đơn vừa được thanh toán
+        if (!$this->lockPendingOrder()) {
+            DB::rollBack();
+            return false;
+        }
         $order->status = 2;
         if (in_array((int)$order->commission_status, [0, 1], true)) {
             $order->commission_status = 3;
@@ -347,6 +362,12 @@ class OrderService
         }
         DB::commit();
         return true;
+    }
+
+    private function lockPendingOrder(): bool
+    {
+        $status = Order::where('id', $this->order->id)->lockForUpdate()->value('status');
+        return $status !== null && (int)$status === 0;
     }
 
     private function setSpeedLimit($speedLimit)

@@ -41,7 +41,8 @@ class CacheKey
         'LAST_SEND_LOGIN_WITH_MAIL_LINK_TIMESTAMP' => 'Last mail login link send time',
         'PASSWORD_ERROR_LIMIT' => 'Password error limit',
         'USER_SESSIONS' => 'User sessions',
-        'FORGET_REQUEST_LIMIT' => 'Password reset request limit'
+        'FORGET_REQUEST_LIMIT' => 'Password reset request limit',
+        'REGISTER_CODE_LIMIT' => 'Register email code attempt limit'
     ];
 
     public static function get(string $key, $uniqueValue)

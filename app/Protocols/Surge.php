@@ -46,7 +46,7 @@ class Surge
                 $proxies .= self::buildTrojan($user['uuid'], $item);
                 // [Proxy Group]
                 $proxyGroup .= $item['name'] . ', ';
-            }elseif ($item['type'] === 'hysteria' && $item['version'] === 2) { //Surge chỉ hỗ trợ Hysteria2
+            }elseif ($item['type'] === 'hysteria2' || ($item['type'] === 'hysteria' && (int)($item['version'] ?? 0) === 2)) { //Surge chỉ hỗ trợ Hysteria2
                 // [Proxy]
                 $proxies .= self::buildHysteria($user['uuid'], $item);
                 // [Proxy Group]
@@ -137,18 +137,19 @@ class Surge
 
         if ($server['tls']) {
             array_push($config, 'tls=true');
-            if ($server['tlsSettings']) {
-                $tlsSettings = $server['tlsSettings'];
-                if (isset($tlsSettings['allowInsecure']) && !empty($tlsSettings['allowInsecure']))
-                    array_push($config, 'skip-cert-verify=' . ($tlsSettings['allowInsecure'] ? 'true' : 'false'));
-                if (isset($tlsSettings['serverName']) && !empty($tlsSettings['serverName']))
-                    array_push($config, "sni={$tlsSettings['serverName']}");
-            }
+            // Legacy VMess stores tlsSettings (camelCase); ZicNode stores tls_settings.
+            $tlsSettings = $server['tlsSettings'] ?? ($server['tls_settings'] ?? []);
+            if (!empty($tlsSettings['allowInsecure'] ?? ($tlsSettings['allow_insecure'] ?? 0)))
+                array_push($config, 'skip-cert-verify=true');
+            $sni = $tlsSettings['serverName'] ?? ($tlsSettings['server_name'] ?? '');
+            if (!empty($sni))
+                array_push($config, "sni={$sni}");
+            Helper::appendNativeCertPin($config, $server, 'server-cert-fingerprint-sha256');
         }
         if ($server['network'] === 'ws') {
             array_push($config, 'ws=true');
-            if ($server['networkSettings']) {
-                $wsSettings = $server['networkSettings'];
+            $wsSettings = $server['networkSettings'] ?? ($server['network_settings'] ?? []);
+            if ($wsSettings) {
                 if (isset($wsSettings['path']) && !empty($wsSettings['path']))
                     array_push($config, "ws-path={$wsSettings['path']}");
                 if (isset($wsSettings['headers']['Host']) && !empty($wsSettings['headers']['Host']))
@@ -165,18 +166,21 @@ class Surge
 
     public static function buildTrojan($password, $server)
     {
+        $tlsSettings = $server['tls_settings'] ?? [];
+        $sni = $server['server_name'] ?? ($tlsSettings['server_name'] ?? '');
         $config = [
             "{$server['name']}=trojan",
             "{$server['host']}",
             "{$server['port']}",
             "password={$password}",
-            $server['server_name'] ? "sni={$server['server_name']}" : "",
+            !empty($sni) ? "sni={$sni}" : "",
             'tfo=true',
             'udp-relay=true'
         ];
-        if (!empty($server['allow_insecure'])) {
-            array_push($config, $server['allow_insecure'] ? 'skip-cert-verify=true' : 'skip-cert-verify=false');
+        if (!empty($server['allow_insecure'] ?? ($tlsSettings['allow_insecure'] ?? 0))) {
+            array_push($config, 'skip-cert-verify=true');
         }
+        Helper::appendNativeCertPin($config, $server, 'server-cert-fingerprint-sha256');
         if (isset($server['network']) && (string)$server['network'] === 'ws') {
             array_push($config, 'ws=true');
             if ($server['network_settings']) {
@@ -205,19 +209,29 @@ class Surge
             $firstPort = $firstPart;
         }
 
+        $tlsSettings = $server['tls_settings'] ?? [];
+        $sni = $server['server_name'] ?? ($tlsSettings['server_name'] ?? '');
         $config = [
             "{$server['name']}=hysteria2",
             "{$server['host']}",
             "{$firstPort}",
             "password={$password}",
-            "download-bandwidth={$server['up_mbps']}",
-            $server['server_name'] ? "sni={$server['server_name']}" : "",
+            !empty($server['up_mbps']) ? "download-bandwidth={$server['up_mbps']}" : "",
+            !empty($sni) ? "sni={$sni}" : "",
             // 'tfo=true', 
             'udp-relay=true'
         ];
-        if (!empty($server['insecure'])) {
-            array_push($config, $server['insecure'] ? 'skip-cert-verify=true' : 'skip-cert-verify=false');
+        if (count($parts) > 1 || strpos($firstPart, '-') !== false) {
+            $config[] = 'port-hopping="' . implode(';', $parts) . '"';
         }
+        if (!empty($server['insecure'] ?? ($tlsSettings['allow_insecure'] ?? 0))) {
+            array_push($config, 'skip-cert-verify=true');
+        }
+        $obfs = $server['obfs'] ?? '';
+        if (in_array($obfs, ['salamander', 'gecko'], true) && !empty($server['obfs_password'])) {
+            $config[] = "{$obfs}-password={$server['obfs_password']}";
+        }
+        Helper::appendNativeCertPin($config, $server, 'server-cert-fingerprint-sha256');
         $config = array_filter($config);
         $uri = implode(',', $config);
         $uri .= "\r\n";
@@ -242,6 +256,7 @@ class Surge
         if ($sni) {
             $config[] = "sni={$sni}";
         }
+        Helper::appendNativeCertPin($config, $server, 'server-cert-fingerprint-sha256');
 
         $uri = implode(', ', $config);
         $uri .= "\r\n";
